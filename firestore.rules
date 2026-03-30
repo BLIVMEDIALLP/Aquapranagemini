@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Fields: phone, name, state, district, language, created_at
+    //
+    // Collection: ponds
+    // Fields: user_id, name, area_acres, depth_ft, location, is_active, created_at, updated_at
+    //
+    // Collection: crop_cycles
+    // Fields: pond_id, species, stocking_density, stocking_date, harvest_window_start, harvest_window_end, outcome, harvest_weight_kg, actual_harvest_date, fcr, survival_rate, status, notes, created_at, closed_at
+    //
+    // Collection: pond_logs
+    // Fields: cycle_id, pond_id, observed_at, do_mgl, ph, temp_c, salinity_ppt, ammonia_mgl, turbidity_cm, calcium_mgl, magnesium_mgl, potassium_mgl, param_source, feed_qty_kg, feed_brand, mortality_count, treatment, abw_g, biomass_kg, notes, created_at, updated_at
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.user_id;
+    }
+
+    function isPondOwner(pondId) {
+      return isAuthenticated() && get(/databases/$(database)/documents/ponds/$(pondId)).data.user_id == request.auth.uid;
+    }
+
+    function isCycleOwner(cycleId) {
+      return isAuthenticated() && isPondOwner(get(/databases/$(database)/documents/crop_cycles/$(cycleId)).data.pond_id);
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "suryateja.vemavarapu@gmail.com" && request.auth.token.email_verified == true)); // Default admin
+    }
+
+    // Domain Validators
+    function isValidUser(data) {
+      return data.keys().hasAll(['phone', 'name', 'state', 'district', 'language', 'role']) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.phone is string &&
+             data.state is string &&
+             data.district is string &&
+             data.language in ['Telugu', 'Hindi', 'English'] &&
+             data.role in ['admin', 'farmer'];
+    }
+
+    function isValidPond(data) {
+      return data.keys().hasAll(['user_id', 'name']) &&
+             data.user_id == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60;
+    }
+
+    function isValidCycle(data) {
+      return data.keys().hasAll(['pond_id', 'species', 'stocking_density', 'stocking_date', 'status']) &&
+             data.status in ['active', 'closed'];
+    }
+
+    function isValidLog(data) {
+      return data.keys().hasAll(['cycle_id', 'pond_id', 'observed_at']);
+    }
+
+    // Rules
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && (request.resource.data.role == 'farmer' || isAdmin());
+      allow update: if (isOwner(userId) && isValidUser(request.resource.data) && request.resource.data.role == resource.data.role) || isAdmin();
+    }
+
+    match /ponds/{pondId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create: if isAuthenticated() && isValidPond(request.resource.data);
+      allow update: if isAuthenticated() && resource.data.user_id == request.auth.uid && isValidPond(request.resource.data);
+    }
+
+    match /crop_cycles/{cycleId} {
+      allow read: if isAuthenticated() && isPondOwner(resource.data.pond_id);
+      allow create: if isAuthenticated() && isPondOwner(request.resource.data.pond_id) && isValidCycle(request.resource.data);
+      allow update: if isAuthenticated() && isPondOwner(resource.data.pond_id) && isValidCycle(request.resource.data);
+    }
+
+    match /pond_logs/{logId} {
+      allow read: if isAuthenticated() && isPondOwner(resource.data.pond_id);
+      allow create: if isAuthenticated() && isPondOwner(request.resource.data.pond_id) && isValidLog(request.resource.data);
+      allow update: if isAuthenticated() && isPondOwner(resource.data.pond_id) && isValidLog(request.resource.data);
+    }
+    
+    match /test/connection {
+      allow read: if true;
+    }
+  }
+}

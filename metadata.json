@@ -1,0 +1,7 @@
+{
+  "name": "AquaPassbook",
+  "description": "Daily pond management logbook for aquaculture farmers. Track water quality, feeding, expenses, and growth.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}
